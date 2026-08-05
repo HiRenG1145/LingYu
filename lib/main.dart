@@ -5,6 +5,7 @@ import 'core/providers/chat_provider.dart';
 import 'core/providers/settings_provider.dart';
 import 'core/services/api_service.dart';
 import 'core/services/storage_service.dart';
+import 'core/services/tray_service.dart';
 import 'ui/chat/chat_screen.dart';
 import 'ui/desktop/floating_window.dart';
 import 'utils/constants.dart';
@@ -49,6 +50,16 @@ void main() async {
   // 桌面端：注册全局快捷键、配置浮动窗口（仅 Windows / macOS / Linux）
   if (PlatformUtils.isDesktop) {
     await DesktopWindowManager.instance.setup();
+    // 系统托盘：图标常驻，左键唤起，右键菜单（显示 / 隐藏 / 退出）
+    await TrayService.instance.init(
+      onShow: () => DesktopWindowManager.instance.showWindow(),
+      onHide: () => DesktopWindowManager.instance.hideWindow(),
+      onExit: () async {
+        // 先销毁托盘图标，再真正退出进程
+        await TrayService.instance.dispose();
+        DesktopWindowManager.instance.quitApp();
+      },
+    );
   }
 }
 

@@ -1,0 +1,90 @@
+name: 跨平台构建
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  # 1. 静态检查 + 单元测试（所有平台共用一次）
+  check:
+    name: 静态检查与测试
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: 安装依赖
+        run: flutter pub get
+
+      - name: 静态分析
+        run: flutter analyze
+
+      - name: 单元测试
+        run: flutter test
+
+  # 2. 跨平台构建（Windows / Android / iOS 并行）
+  build:
+    name: 构建 ${{ matrix.name }}
+    needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+            command: flutter build windows --release
+            artifact: lingyu-windows
+            path: build/windows/x64/runner/Release
+          - name: Android
+            os: ubuntu-latest
+            command: flutter build apk --release
+            artifact: lingyu-android
+            path: build/app/outputs/flutter-apk/app-release.apk
+          - name: iOS
+            os: macos-latest
+            command: flutter build ipa --release --no-codesign
+            artifact: lingyu-ios
+            path: build/ios/ipa/lingyu.ipa
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: 安装 Java 17（Android 构建）
+        if: matrix.os == 'ubuntu-latest'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: 缓存 Gradle（Android 构建）
+        if: matrix.os == 'ubuntu-latest'
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: 安装依赖
+        run: flutter pub get
+
+      - name: 构建 ${{ matrix.name }}
+        run: ${{ matrix.command }}
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.path }}
+          if-no-files-found: error

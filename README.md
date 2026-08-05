@@ -144,6 +144,10 @@ flutter test
 
 多为多个灵羽实例同时运行导致 Hive 锁冲突。程序已内置单实例保护，正常情况下不会出现；若仍遇到，请先关闭所有 `lingyu.exe` 进程再启动。
 
+### `flutter run -d windows` 报 `Error waiting for a debug connection`
+
+程序内置了单实例保护：如果后台已有灵羽实例在运行，`flutter run` 新启动的调试实例会直接退出，导致 Flutter 工具等不到调试连接。运行 `flutter run` 前，请先关闭所有正在运行的 `lingyu.exe`（任务管理器或 `Stop-Process -Name lingyu`）。
+
 ## 说明
 
 本项目的设计与实现由 Codex Agent（DeepSeek-V4-Flash 模型驱动）在用户指导下逐步完成。

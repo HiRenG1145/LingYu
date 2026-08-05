@@ -418,6 +418,15 @@ class DesktopWindowManager {
     appWindow.startDragging();
   }
 
+  /// 真正退出应用（托盘"退出"菜单使用，绕过"关闭=隐藏"逻辑）
+  void quitApp() {
+    if (!Platform.isWindows) return;
+    final hwnd = appWindow.handle;
+    if (hwnd == null) return;
+    // 向消息队列投递 WM_QUIT，结束 Win32 消息循环，进程随之退出
+    PostMessage(hwnd, WM_QUIT, 0, 0);
+  }
+
   /// 通知 windows/runner/main.cpp 的原生 subclass 开启/关闭聚焦模式
   ///
   /// 开启时 WM_GETMINMAXINFO 不再限制窗口大小，窗口才能铺满屏幕。

@@ -208,6 +208,13 @@ class ChatProvider extends StateNotifier<ChatState> {
         buffer.write(chunk);
         final text = buffer.toString();
 
+        // 会话可能已被清空（例如用户在 AI 回复中途点了"清除聊天记录"），
+        // 此时安全终止本轮，避免在空列表上访问 .last 抛 No element。
+        if (state.messages.isEmpty) {
+          state = state.copyWith(isLoading: false);
+          return;
+        }
+
         // AI 主动触发 Dialog：保存指令前的文本，结束本轮，等待用户确认
         final instruction = findDialogInstruction(text);
         if (instruction != null) {
@@ -241,6 +248,11 @@ class ChatProvider extends StateNotifier<ChatState> {
     } catch (e) {
       // 流异常：更新 AI 消息内容为错误提示
       final updatedMessages = state.messages.toList();
+      if (updatedMessages.isEmpty) {
+        // 会话已清空：仅结束加载状态，不写错误消息
+        state = state.copyWith(isLoading: false);
+        return;
+      }
       updatedMessages.last = Message(
         id: aiMessage.id,
         role: MessageRole.assistant,
@@ -250,9 +262,12 @@ class ChatProvider extends StateNotifier<ChatState> {
       state = state.copyWith(messages: updatedMessages);
     }
 
-    // 7. 持久化最终的 AI 消息
-    final finalAiMessage = state.messages.last;
-    await _storageService.saveMessage(finalAiMessage);
+    // 7. 持久化最终的 AI 消息（会话可能已被清空，此时跳过保存）
+    final finalAiMessage =
+        state.messages.isEmpty ? null : state.messages.last;
+    if (finalAiMessage != null) {
+      await _storageService.saveMessage(finalAiMessage);
+    }
 
     // 8. 结束加载
     state = state.copyWith(isLoading: false);
