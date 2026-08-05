@@ -33,7 +33,7 @@ dependencies:
   ffi: ^2.2.0
 
   # 语音识别（移动端）
-  speech_to_text: ^6.6.2
+  speech_to_text: ^7.4.0
 
   # Markdown 渲染
   flutter_markdown: ^0.7.1

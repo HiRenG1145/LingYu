@@ -57,12 +57,12 @@ class VoiceService {
       // 优先使用简体中文；设备不支持时回退到其它中文 locale 或系统默认
       final localeId = await _resolveLocaleId();
       await _speech.listen(
-        localeId: localeId,
         listenOptions: SpeechListenOptions(
           partialResults: true, // 实时累积识别结果
+          localeId: localeId,
+          listenFor: const Duration(seconds: 30), // 最长监听 30 秒
+          pauseFor: const Duration(seconds: 5), // 静音 5 秒自动结束
         ),
-        listenFor: const Duration(seconds: 30), // 最长监听 30 秒
-        pauseFor: const Duration(seconds: 5), // 静音 5 秒自动结束
         onResult: (result) {
           // 保存最新的识别结果（partial 与 final 都在此回调）
           if (result.recognizedWords.isNotEmpty) {

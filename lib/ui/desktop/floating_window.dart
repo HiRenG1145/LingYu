@@ -165,66 +165,77 @@ class _FocusBackdropState extends State<_FocusBackdrop>
     return ValueListenableBuilder<ui.Image?>(
       valueListenable: manager.focusBackground,
       builder: (context, background, _) {
-        return AnimatedBuilder(
-          animation: _controller,
-          builder: (context, _) {
-            return FadeTransition(
-              opacity: _opacity,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  // 1. 模糊的屏幕画面（聚焦样式）
-                  if (background != null)
-                    ImageFiltered(
-                      imageFilter:
-                          ui.ImageFilter.blur(sigmaX: 28, sigmaY: 28),
-                      child: FittedBox(
-                        fit: BoxFit.cover,
-                        child: RawImage(image: background),
-                      ),
-                    )
-                  else
-                    ColoredBox(color: colorScheme.surface),
+        return FadeTransition(
+          opacity: _opacity,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              // 1. 模糊的屏幕画面：预缩小的图像 + 轻量高斯模糊 +
+              //    高质量插值放大，柔和无马赛克。
+              //    背景整体包在 RepaintBoundary 内，模糊只计算一次，
+              //    开合动画期间直接复用缓存层，不会逐帧重算。
+              RepaintBoundary(
+                child: background != null
+                    ? ImageFiltered(
+                        imageFilter: ui.ImageFilter.blur(
+                          sigmaX: 8,
+                          sigmaY: 8,
+                        ),
+                        child: FittedBox(
+                          fit: BoxFit.cover,
+                          child: RawImage(
+                            image: background,
+                            filterQuality: FilterQuality.high,
+                          ),
+                        ),
+                      )
+                    : ColoredBox(color: colorScheme.surface),
+              ),
 
-                  // 2. 暗色遮罩：进一步压暗背景，突出中间的软件面板
-                  ColoredBox(color: Colors.black.withValues(alpha: 0.32)),
+              // 2. 暗色遮罩：进一步压暗背景，突出中间的软件面板
+              ColoredBox(color: Colors.black.withValues(alpha: 0.32)),
 
-                  // 3. 点击空白区域退出聚焦（无右上角关闭按钮）
-                  GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: manager.hideWindow,
-                  ),
+              // 3. 点击空白区域退出聚焦（无右上角关闭按钮）
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: manager.hideWindow,
+              ),
 
-                  // 4. 中央清晰面板（软件本体），带开合缩放动画
-                  Center(
-                    child: LayoutBuilder(
-                      builder: (context, constraints) {
-                        final panelWidth =
-                            (constraints.maxWidth * 0.76).clamp(420.0, 700.0);
-                        final panelHeight =
-                            (constraints.maxHeight * 0.82).clamp(620.0, 860.0);
+              // 4. 中央清晰面板（软件本体）：缩放动画只作用于面板子树，
+              //    背景已被 RepaintBoundary 缓存，不随动画帧重绘
+              Center(
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final panelWidth =
+                        (constraints.maxWidth * 0.76).clamp(420.0, 700.0);
+                    final panelHeight =
+                        (constraints.maxHeight * 0.82).clamp(620.0, 860.0);
+                    return AnimatedBuilder(
+                      animation: _controller,
+                      builder: (context, child) {
                         return Transform.scale(
                           scale: _scale.value,
-                          child: Material(
-                            elevation: 24,
-                            shadowColor: Colors.black,
-                            borderRadius: BorderRadius.circular(24),
-                            clipBehavior: Clip.antiAlias,
-                            color: colorScheme.surfaceContainerLow,
-                            child: SizedBox(
-                              width: panelWidth.toDouble(),
-                              height: panelHeight.toDouble(),
-                              child: widget.child,
-                            ),
-                          ),
+                          child: child,
                         );
                       },
-                    ),
-                  ),
-                ],
+                      child: Material(
+                        elevation: 24,
+                        shadowColor: Colors.black,
+                        borderRadius: BorderRadius.circular(24),
+                        clipBehavior: Clip.antiAlias,
+                        color: colorScheme.surfaceContainerLow,
+                        child: SizedBox(
+                          width: panelWidth.toDouble(),
+                          height: panelHeight.toDouble(),
+                          child: widget.child,
+                        ),
+                      ),
+                    );
+                  },
+                ),
               ),
-            );
-          },
+            ],
+          ),
         );
       },
     );

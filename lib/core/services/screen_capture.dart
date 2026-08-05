@@ -18,8 +18,11 @@ class ScreenCaptureService {
 
   /// 捕获主屏幕并解码为 [ui.Image]（BGRA 32 位像素）。
   ///
+  /// 解码时按 [downscale] 缩小输出图像：聚焦模式背景不需要高清原图，
+  /// 小图放大 + 双线性插值即可呈现柔和模糊，同时大幅降低显存与绘制开销。
+  ///
   /// 返回 `null` 表示捕获失败（此时调用方应回退为普通悬浮窗模式）。
-  Future<ui.Image?> capturePrimaryScreen() async {
+  Future<ui.Image?> capturePrimaryScreen({int downscale = 3}) async {
     if (!Platform.isWindows) return null;
 
     // 1. 获取屏幕设备上下文与物理像素尺寸
@@ -85,12 +88,16 @@ class ScreenCaptureService {
     //    因此 await 完成后再释放原生缓冲区是安全的）
     final pixels = buffer.asTypedList(pixelCount);
     final completer = Completer<ui.Image>();
+    final targetWidth = (width / downscale).round().clamp(1, width);
+    final targetHeight = (height / downscale).round().clamp(1, height);
     ui.decodeImageFromPixels(
       pixels,
       width,
       height,
       ui.PixelFormat.bgra8888,
       completer.complete,
+      targetWidth: targetWidth,
+      targetHeight: targetHeight,
     );
     final image = await completer.future;
 

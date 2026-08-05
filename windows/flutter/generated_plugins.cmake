@@ -5,6 +5,7 @@
 list(APPEND FLUTTER_PLUGIN_LIST
   bitsdojo_window_windows
   hotkey_manager_windows
+  speech_to_text_windows
   tray_manager
 )
 
