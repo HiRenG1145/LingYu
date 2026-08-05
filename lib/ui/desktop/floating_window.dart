@@ -1,5 +1,5 @@
-import 'dart:ui' as ui;
 import 'dart:io' show Platform;
+import 'dart:ui' as ui;
 
 import 'package:bitsdojo_window/bitsdojo_window.dart';
 import 'package:flutter/material.dart';
@@ -12,6 +12,7 @@ import '../../core/services/screen_capture.dart';
 import '../../utils/constants.dart';
 import '../../utils/platform_utils.dart';
 import '../chat/chat_screen.dart';
+import '../settings/settings_screen.dart';
 
 /// 桌面端浮动窗口入口
 ///
@@ -19,7 +20,7 @@ import '../chat/chat_screen.dart';
 /// - 普通模式：右下角 400×600 无边框悬浮小窗；
 /// - 聚焦模糊模式（设置中可关闭）：窗口铺满屏幕，背景为模糊的屏幕画面，
 ///   中央是清晰的聊天面板（"屏幕模糊、软件清晰"的聚焦样式）。
-class FloatingWindow extends ConsumerWidget {
+class FloatingWindow extends ConsumerStatefulWidget {
   const FloatingWindow({super.key});
 
   /// 聊天界面全局 Key：普通/聚焦两种布局切换时保持状态不丢失
@@ -27,7 +28,36 @@ class FloatingWindow extends ConsumerWidget {
       GlobalKey<State<ChatScreen>>();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<FloatingWindow> createState() => _FloatingWindowState();
+}
+
+class _FloatingWindowState extends ConsumerState<FloatingWindow> {
+  /// 沉浸模式下是否显示设置页（面板内切换，保持面板尺寸）
+  bool _showSettingsInFocus = false;
+
+  @override
+  void initState() {
+    super.initState();
+    DesktopWindowManager.instance.focusMode.addListener(_onFocusModeChanged);
+  }
+
+  @override
+  void dispose() {
+    DesktopWindowManager.instance.focusMode
+        .removeListener(_onFocusModeChanged);
+    super.dispose();
+  }
+
+  /// 每次进入沉浸模式都回到聊天页，不残留上一次的设置页
+  void _onFocusModeChanged() {
+    if (DesktopWindowManager.instance.focusMode.value &&
+        _showSettingsInFocus) {
+      setState(() => _showSettingsInFocus = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     // 跟随设置里的主题模式（跟随系统 / 浅色 / 深色）
     final settings = ref.watch(settingsProvider);
     final themeMode = AppTheme.themeModeFrom(settings.themeMode);
@@ -49,16 +79,23 @@ class FloatingWindow extends ConsumerWidget {
         valueListenable: DesktopWindowManager.instance.focusMode,
         builder: (context, isFocusMode, _) {
           if (isFocusMode) {
-            // 聚焦模式：模糊屏幕为背景，中央是清晰的聊天面板
+            // 聚焦模式：模糊屏幕为背景，中央是清晰的聊天/设置面板
             return _FocusBackdrop(
-              child: ChatScreen(
-                key: _chatKey,
-                onStartWindowDrag: null, // 聚焦模式下窗口不可拖拽
-              ),
+              child: _showSettingsInFocus
+                  ? SettingsScreen(
+                      onBack: () =>
+                          setState(() => _showSettingsInFocus = false),
+                    )
+                  : ChatScreen(
+                      key: FloatingWindow._chatKey,
+                      onStartWindowDrag: null, // 聚焦模式下窗口不可拖拽
+                      onOpenSettings: () =>
+                          setState(() => _showSettingsInFocus = true),
+                    ),
             );
           }
           return ChatScreen(
-            key: _chatKey,
+            key: FloatingWindow._chatKey,
             onStartWindowDrag: DesktopWindowManager.instance.startDragging,
           );
         },
@@ -68,11 +105,57 @@ class FloatingWindow extends ConsumerWidget {
 }
 
 /// 聚焦模糊背景：模糊的屏幕截图 + 暗色遮罩 + 中央清晰面板
-class _FocusBackdrop extends StatelessWidget {
+///
+/// 带开合动画：打开时面板由大变小淡入，退出时由小变大淡出。
+class _FocusBackdrop extends StatefulWidget {
   const _FocusBackdrop({required this.child});
 
-  /// 中央面板内容（聊天界面）
+  /// 中央面板内容（聊天界面或设置页）
   final Widget child;
+
+  @override
+  State<_FocusBackdrop> createState() => _FocusBackdropState();
+}
+
+class _FocusBackdropState extends State<_FocusBackdrop>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 220),
+    value: 0,
+  );
+
+  /// 面板缩放：1.08 → 1.0（打开时由大变小；反向播放即由小变大）
+  late final Animation<double> _scale = Tween(begin: 1.08, end: 1.0).animate(
+    CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic),
+  );
+
+  /// 整体透明度：0 → 1（打开淡入，退出淡出）
+  late final Animation<double> _opacity = Tween(begin: 0.0, end: 1.0).animate(
+    CurvedAnimation(parent: _controller, curve: Curves.easeOut),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    // 打开动画：由大变小淡入
+    _controller.forward();
+    DesktopWindowManager.instance.closing.addListener(_onClosingChanged);
+  }
+
+  @override
+  void dispose() {
+    DesktopWindowManager.instance.closing.removeListener(_onClosingChanged);
+    _controller.dispose();
+    super.dispose();
+  }
+
+  /// 退出聚焦时反向播放：面板由小变大淡出
+  void _onClosingChanged() {
+    if (DesktopWindowManager.instance.closing.value) {
+      _controller.reverse();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -82,71 +165,66 @@ class _FocusBackdrop extends StatelessWidget {
     return ValueListenableBuilder<ui.Image?>(
       valueListenable: manager.focusBackground,
       builder: (context, background, _) {
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            // 1. 模糊的屏幕画面（聚焦样式）
-            if (background != null)
-              ImageFiltered(
-                imageFilter: ui.ImageFilter.blur(sigmaX: 28, sigmaY: 28),
-                child: FittedBox(
-                  fit: BoxFit.cover,
-                  child: RawImage(image: background),
-                ),
-              )
-            else
-              ColoredBox(color: colorScheme.surface),
+        return AnimatedBuilder(
+          animation: _controller,
+          builder: (context, _) {
+            return FadeTransition(
+              opacity: _opacity,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  // 1. 模糊的屏幕画面（聚焦样式）
+                  if (background != null)
+                    ImageFiltered(
+                      imageFilter:
+                          ui.ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+                      child: FittedBox(
+                        fit: BoxFit.cover,
+                        child: RawImage(image: background),
+                      ),
+                    )
+                  else
+                    ColoredBox(color: colorScheme.surface),
 
-            // 2. 暗色遮罩：进一步压暗背景，突出中间的软件面板
-            ColoredBox(color: Colors.black.withValues(alpha: 0.32)),
+                  // 2. 暗色遮罩：进一步压暗背景，突出中间的软件面板
+                  ColoredBox(color: Colors.black.withValues(alpha: 0.32)),
 
-            // 3. 点击空白区域退出聚焦
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: manager.hideWindow,
-            ),
+                  // 3. 点击空白区域退出聚焦（无右上角关闭按钮）
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: manager.hideWindow,
+                  ),
 
-            // 4. 右上角关闭按钮
-            Positioned(
-              top: 24,
-              right: 24,
-              child: Material(
-                color: colorScheme.surfaceContainerHigh.withValues(alpha: 0.9),
-                shape: const CircleBorder(),
-                elevation: 4,
-                shadowColor: Colors.black,
-                child: IconButton(
-                  tooltip: '退出聚焦',
-                  onPressed: manager.hideWindow,
-                  icon: const Icon(Icons.close_rounded),
-                ),
-              ),
-            ),
-
-            // 5. 中央清晰面板（软件本体）
-            Center(
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final panelWidth =
-                      (constraints.maxWidth * 0.72).clamp(360.0, 520.0);
-                  final panelHeight =
-                      (constraints.maxHeight * 0.78).clamp(560.0, 760.0);
-                  return Material(
-                    elevation: 24,
-                    shadowColor: Colors.black,
-                    borderRadius: BorderRadius.circular(24),
-                    clipBehavior: Clip.antiAlias,
-                    color: colorScheme.surfaceContainerLow,
-                    child: SizedBox(
-                      width: panelWidth.toDouble(),
-                      height: panelHeight.toDouble(),
-                      child: child,
+                  // 4. 中央清晰面板（软件本体），带开合缩放动画
+                  Center(
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final panelWidth =
+                            (constraints.maxWidth * 0.76).clamp(420.0, 700.0);
+                        final panelHeight =
+                            (constraints.maxHeight * 0.82).clamp(620.0, 860.0);
+                        return Transform.scale(
+                          scale: _scale.value,
+                          child: Material(
+                            elevation: 24,
+                            shadowColor: Colors.black,
+                            borderRadius: BorderRadius.circular(24),
+                            clipBehavior: Clip.antiAlias,
+                            color: colorScheme.surfaceContainerLow,
+                            child: SizedBox(
+                              width: panelWidth.toDouble(),
+                              height: panelHeight.toDouble(),
+                              child: widget.child,
+                            ),
+                          ),
+                        );
+                      },
                     ),
-                  );
-                },
+                  ),
+                ],
               ),
-            ),
-          ],
+            );
+          },
         );
       },
     );
@@ -156,7 +234,7 @@ class _FocusBackdrop extends StatelessWidget {
 /// 桌面浮动窗口管理器（仅桌面端调用，移动端绝不触发）
 ///
 /// 负责：注册全局快捷键、配置 400x600 无边框窗口、显示/隐藏切换、
-/// 聚焦模糊模式（最大化窗口 + 模糊屏幕背景）。
+/// 聚焦模糊模式（铺满屏幕 + 模糊屏幕背景 + 退出动画）。
 class DesktopWindowManager {
   DesktopWindowManager._();
 
@@ -171,6 +249,12 @@ class DesktopWindowManager {
 
   /// 聚焦模式下的背景截图（null 表示尚未捕获）
   final ValueNotifier<ui.Image?> focusBackground = ValueNotifier(null);
+
+  /// 是否正在播放退出动画（UI 监听后反向播放，动画结束再隐藏窗口）
+  final ValueNotifier<bool> closing = ValueNotifier(false);
+
+  /// 防止退出动画期间重复触发
+  bool _closingInProgress = false;
 
   /// 读取"聚焦模糊"设置开关（由 FloatingWindow 注入）
   bool Function()? _focusEnabledReader;
@@ -238,7 +322,7 @@ class DesktopWindowManager {
 
   /// 显示浮动窗口
   ///
-  /// 开启"聚焦模糊"时：捕获屏幕 → 最大化窗口 → 进入聚焦模式；
+  /// 开启"聚焦模糊"时：捕获屏幕 → 铺满屏幕 → 进入聚焦模式；
   /// 关闭时：以普通小窗显示在右下角。
   Future<void> showWindow() async {
     if (!_ready) return;
@@ -265,7 +349,7 @@ class DesktopWindowManager {
     }
     focusBackground.value = shot;
 
-    // 通知原生层放开窗口尺寸限制，允许最大化铺满屏幕
+    // 通知原生层放开窗口尺寸限制，允许铺满整个屏幕
     _setNativeFocusLimit(true);
 
     // 先回到普通小窗状态，再覆盖整个屏幕（含任务栏区域）
@@ -309,9 +393,22 @@ class DesktopWindowManager {
   }
 
   /// 隐藏浮动窗口（不退出进程）
-  void hideWindow() {
+  ///
+  /// 聚焦模式下先播放退出动画（面板由小变大淡出），动画结束再隐藏窗口。
+  Future<void> hideWindow() async {
     if (!_ready) return;
-    _exitFocusMode();
+
+    if (focusMode.value) {
+      // 退出动画期间忽略重复触发
+      if (_closingInProgress) return;
+      _closingInProgress = true;
+      closing.value = true; // 通知 UI 反向播放动画
+      await Future.delayed(const Duration(milliseconds: 240));
+      closing.value = false;
+      _closingInProgress = false;
+      _exitFocusMode();
+    }
+
     if (appWindow.isVisible) appWindow.hide();
   }
 
@@ -323,7 +420,7 @@ class DesktopWindowManager {
 
   /// 通知 windows/runner/main.cpp 的原生 subclass 开启/关闭聚焦模式
   ///
-  /// 开启时 WM_GETMINMAXINFO 不再限制窗口大小，窗口才能最大化铺满屏幕。
+  /// 开启时 WM_GETMINMAXINFO 不再限制窗口大小，窗口才能铺满屏幕。
   void _setNativeFocusLimit(bool enabled) {
     if (!Platform.isWindows) return;
     final hwnd = appWindow.handle;

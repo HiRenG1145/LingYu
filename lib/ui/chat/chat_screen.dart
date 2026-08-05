@@ -18,10 +18,17 @@ import 'widgets/loading_indicator.dart';
 /// 桌面端：嵌入 [FloatingWindow] 中显示。
 /// 移动端：作为 MaterialApp 的 home 全屏显示。
 class ChatScreen extends ConsumerStatefulWidget {
-  const ChatScreen({super.key, this.onStartWindowDrag});
+  const ChatScreen({
+    super.key,
+    this.onStartWindowDrag,
+    this.onOpenSettings,
+  });
 
   /// 桌面端窗口拖拽回调（由 [FloatingWindow] 注入，移动端为 null）
   final VoidCallback? onStartWindowDrag;
+
+  /// 沉浸模式下打开设置页的回调（非空时优先使用，避免全屏覆盖面板）
+  final VoidCallback? onOpenSettings;
 
   @override
   ConsumerState<ChatScreen> createState() => _ChatScreenState();
@@ -239,6 +246,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
   /// 打开设置页面
   void _openSettings() {
+    // 沉浸模式：在面板内切换到设置页（保持面板尺寸）
+    final onOpenSettings = widget.onOpenSettings;
+    if (onOpenSettings != null) {
+      onOpenSettings();
+      return;
+    }
     Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => const SettingsScreen()),
     );
