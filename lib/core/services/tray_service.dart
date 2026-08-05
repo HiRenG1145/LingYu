@@ -90,6 +90,12 @@ class TrayService with TrayListener {
   }
 
   @override
+  void onTrayIconRightMouseDown() {
+    // 右键单击托盘图标：手动弹出上下文菜单（Windows 不会自动弹出）
+    trayManager.popUpContextMenu();
+  }
+
+  @override
   void onTrayMenuItemClick(MenuItem menuItem) {
     switch (menuItem.key) {
       case 'show':

@@ -34,7 +34,7 @@ gradle/
 # Visual Studio Code related
 classpath
 project
-settings/
+/settings/
 vscode/
 # Miscellaneous
 *.class
